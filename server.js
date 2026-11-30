@@ -265,40 +265,50 @@ app.post("/api/study", rateLimit("study"), async (req, res) => {
 
   if (DEMO_MODE) return res.json(demoStudySet());
 
-  try {
+  // The summary, flashcards and quiz are written by three requests that run at the same time,
+  // so the wait is about as long as the slowest part instead of all three added together.
+  const nCards = Math.min(Math.max(Number(cards) || 10, 3), 30);
+  const nQuestions = Math.min(Math.max(Number(questions) || 6, 3), 20);
+  const part = async (schema, instructions, effort) => {
     const response = await client.beta.messages.parse({
       model: MODEL,
-      max_tokens: 16000,
+      max_tokens: 8000,
       ...FALLBACK,
-      output_config: { effort: "medium", format: betaZodOutputFormat(StudySet) },
+      output_config: { effort, format: betaZodOutputFormat(schema) },
       system: SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: [
-            ...blocks,
-            {
-              type: "text",
-              text: `Build a study set from the material above:
-- title: a short title for the topic
-- summary: 1-3 short paragraphs covering the big ideas
-- keyPoints: 5-8 one-sentence takeaways
-- flashcards: about ${cards} cards. Front is a question or term, back is a concise answer
-- quiz: about ${questions} multiple-choice questions with exactly 4 options each, answerIndex is the 0-based index of the correct option, and explanation says why it is right
-Mix easy recall with questions that test understanding.`,
-            },
-          ],
-        },
-      ],
+      messages: [{ role: "user", content: [...blocks, { type: "text", text: instructions }] }],
     });
-
     if (response.stop_reason === "refusal") {
-      return res.status(422).json({ error: "Claude couldn't make a study set from this material." });
+      throw Object.assign(new Error("refusal"), { userMessage: "Claude couldn't make a study set from this material." });
     }
     if (!response.parsed_output) {
-      return res.status(502).json({ error: "Claude's answer was cut off or malformed. Try shorter material." });
+      throw Object.assign(new Error("malformed"), { userMessage: "Claude's answer was cut off or malformed. Try shorter material." });
     }
-    res.json(response.parsed_output);
+    return response.parsed_output;
+  };
+
+  try {
+    const [overview, cardsPart, quizPart] = await Promise.all([
+      part(
+        StudySet.pick({ title: true, summary: true, keyPoints: true }),
+        `From the material above, write:
+- title: a short title for the topic
+- summary: 1-3 short paragraphs covering the big ideas
+- keyPoints: 5-8 one-sentence takeaways`,
+        "low",
+      ),
+      part(
+        StudySet.pick({ flashcards: true }),
+        `From the material above, write about ${nCards} flashcards covering its most important ideas. Front is a question or term, back is a concise answer. Mix easy recall with cards that test understanding.`,
+        "low",
+      ),
+      part(
+        StudySet.pick({ quiz: true }),
+        `From the material above, write about ${nQuestions} multiple-choice quiz questions with exactly 4 options each. answerIndex is the 0-based index of the correct option, and explanation says why it is right. Mix easy recall with questions that test understanding, and vary which option is correct.`,
+        "medium",
+      ),
+    ]);
+    res.json({ ...overview, ...cardsPart, ...quizPart });
   } catch (err) {
     sendError(res, err);
   }
