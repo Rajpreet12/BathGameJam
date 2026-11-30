@@ -12,8 +12,9 @@ const state = {
 // ---------- Status ----------
 fetch("/api/status")
   .then((r) => r.json())
-  .then(({ demoMode }) => {
+  .then(({ demoMode, polly }) => {
     state.demoMode = demoMode;
+    state.polly = polly;
     if (demoMode) {
       $("mode").textContent = "Demo mode: add an API key for real answers";
       $("mode").hidden = false;
@@ -135,6 +136,7 @@ document.querySelectorAll(".tabs button").forEach((b) =>
   b.addEventListener("click", () => selectTab(b.dataset.tab)),
 );
 function selectTab(name) {
+  stopSpeaking();
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   document.querySelectorAll(".tab").forEach((p) => (p.hidden = p.dataset.panel !== name));
   if (name === "chat") $("chat-input").focus();
@@ -147,6 +149,7 @@ function activeTab() {
 function renderCard() {
   const cards = state.set.flashcards;
   if (!cards.length) return;
+  stopSpeaking();
   const card = cards[state.cardOrder[state.cardIndex]];
   $("card").classList.remove("flipped");
   $("card-front").textContent = card.front;
@@ -175,7 +178,16 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight") moveCard(1);
   else if (e.key === "ArrowLeft") moveCard(-1);
   else if (e.key === " ") { e.preventDefault(); $("card").classList.toggle("flipped"); }
+  else if (e.key === "r" || e.key === "R") speakCard();
 });
+function speakCard() {
+  const flipped = $("card").classList.contains("flipped");
+  speak($(flipped ? "card-back" : "card-front").textContent, $("speak-card"));
+}
+$("speak-card").addEventListener("click", speakCard);
+$("speak-summary").addEventListener("click", () =>
+  speak(`${state.set.title}. ${state.set.summary} Key points. ${state.set.keyPoints.join(" ")}`, $("speak-summary")),
+);
 
 // ---------- Quiz ----------
 function renderQuiz() {
@@ -185,7 +197,11 @@ function renderQuiz() {
   quiz.forEach((q, qi) => {
     const box = document.createElement("div");
     box.className = "q";
-    box.innerHTML = `<p>${qi + 1}. ${escapeHtml(q.question)}</p><div class="opts"></div><p class="explain" hidden></p>`;
+    box.innerHTML = `<div class="q-head"><p>${qi + 1}. ${escapeHtml(q.question)}</p><button class="speak" aria-label="Read question ${qi + 1} aloud">🔊</button></div><div class="opts"></div><p class="explain" hidden></p>`;
+    const speakBtn = box.querySelector(".speak");
+    speakBtn.addEventListener("click", () =>
+      speak(`${q.question} ${q.options.map((o, i) => `Option ${"ABCD"[i] || i + 1}: ${o}.`).join(" ")}`, speakBtn),
+    );
     const opts = box.querySelector(".opts");
     q.options.forEach((opt, oi) => {
       const btn = document.createElement("button");
@@ -250,6 +266,7 @@ $("chat-form").addEventListener("submit", async (e) => {
       $("messages").scrollTop = $("messages").scrollHeight;
     }
     state.history.push({ role: "assistant", content: reply });
+    addSpeakButton(bubble, reply);
   } catch (err) {
     bubble.innerHTML = renderMarkdown(`Sorry, that didn't work: ${err.message}`);
     state.history.pop(); // drop the unanswered question so history stays user/assistant pairs
@@ -266,6 +283,96 @@ function addMessage(role, text) {
   $("messages").appendChild(div);
   $("messages").scrollTop = $("messages").scrollHeight;
   return div;
+}
+
+function addSpeakButton(bubble, text) {
+  const btn = document.createElement("button");
+  btn.className = "speak";
+  btn.textContent = "🔊 Listen";
+  btn.setAttribute("aria-label", "Read this answer aloud");
+  btn.addEventListener("click", () => speak(text, btn));
+  bubble.appendChild(btn);
+}
+
+// ---------- Read aloud (Amazon Polly, with the browser's own voice as a fallback) ----------
+const speech = { audio: null, button: null, label: "", token: 0 };
+
+function stopSpeaking() {
+  speech.token++;
+  if (speech.audio) { speech.audio.pause(); URL.revokeObjectURL(speech.audio.src); speech.audio = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (speech.button) { speech.button.classList.remove("playing"); speech.button.textContent = speech.label; }
+  speech.button = null;
+}
+
+async function speak(text, button) {
+  const wasPlaying = speech.button === button;
+  stopSpeaking();
+  if (wasPlaying || !text?.trim()) return; // second click stops
+
+  const token = speech.token;
+  speech.button = button;
+  speech.label = button.textContent;
+  button.classList.add("playing");
+  button.textContent = "⏳";
+
+  const done = () => { if (speech.token === token) stopSpeaking(); };
+  const playing = () => { if (speech.token === token) button.textContent = "⏹ Stop"; };
+
+  if (state.polly) {
+    // Speak sentence-sized pieces: the first starts quickly while the next one loads in the background.
+    const pieces = speechPieces(text);
+    const fetchPiece = (t) =>
+      fetch("/api/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t }) })
+        .then(async (res) => {
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Speech failed");
+          return res.blob();
+        });
+    let started = false;
+    try {
+      let next = fetchPiece(pieces[0]);
+      for (let i = 0; i < pieces.length; i++) {
+        const blob = await next;
+        if (speech.token !== token) return; // stopped while loading
+        if (i + 1 < pieces.length) next = fetchPiece(pieces[i + 1]);
+        const audio = new Audio(URL.createObjectURL(blob));
+        speech.audio = audio;
+        const ended = new Promise((resolve) => { audio.onended = resolve; audio.onerror = resolve; });
+        await audio.play();
+        started = true;
+        playing();
+        await ended;
+        URL.revokeObjectURL(audio.src);
+        if (speech.token !== token) return;
+      }
+      done();
+      return;
+    } catch (err) {
+      console.warn("Polly unavailable, using the browser voice:", err.message);
+      if (speech.token !== token || started) { done(); return; }
+    }
+  }
+  if (!window.speechSynthesis) { done(); return; }
+  const utter = new SpeechSynthesisUtterance(text.replace(/[*_`#>]/g, ""));
+  utter.onend = done;
+  utter.onerror = done;
+  speechSynthesis.speak(utter);
+  playing();
+}
+
+/** Group sentences into pieces of about 300 characters, keeping the first piece short so playback starts fast. */
+function speechPieces(text, size = 300) {
+  const plain = text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
+  const sentences = plain.match(/[^.!?]+[.!?]*\s*/g) || [plain];
+  const pieces = [];
+  let cur = "";
+  for (const s of sentences) {
+    const limit = pieces.length ? size : size / 2;
+    if (cur && (cur + s).length > limit) { pieces.push(cur.trim()); cur = ""; }
+    cur += s;
+  }
+  if (cur.trim()) pieces.push(cur.trim());
+  return pieces;
 }
 
 // ---------- Helpers ----------

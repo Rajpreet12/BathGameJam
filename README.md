@@ -6,33 +6,43 @@ An AI study partner. Paste your notes or upload a PDF, and Study Buddy turns the
 - **Flashcards** you can flip, shuffle and move through with the keyboard
 - **A multiple-choice quiz** with explanations and a score
 - **An "Ask" chat** that answers questions using only your material, streamed live
+- **🔊 Read-aloud** for summaries, flashcards, quiz questions and chat answers, using Amazon Polly
 
-It's powered by Claude (`claude-opus-5-5`) through the Anthropic API.
+It runs on **Claude through Amazon Bedrock** (or the Anthropic API) and **Amazon Polly** for speech.
 
 ## Run it
 
-Requires Node.js 20 or later.
+Requires Node.js 20 or later and an AWS account with Claude enabled in Amazon Bedrock.
 
 ```bash
 npm install
-cp .env.example .env     # then paste your ANTHROPIC_API_KEY into .env
+cp .env.example .env     # defaults to Bedrock in us-east-1
 npm start
 ```
 
 Open http://localhost:3000.
 
-**No key yet?** Just run `npm start`. The app starts in **demo mode** with a sample study set, so you can try the interface.
+The app uses your normal AWS credentials (`aws configure`, `aws sso login`, environment variables or `AWS_PROFILE`). The IAM user or role needs `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream` and `polly:SynthesizeSpeech`.
+
+**Options** (in `.env`):
+
+| Setting | What it does |
+|---|---|
+| `AI_PROVIDER` | `bedrock` (default), `anthropic` (needs `ANTHROPIC_API_KEY`), or `demo` (sample answers, no AI) |
+| `CLAUDE_MODEL` | Defaults to `us.anthropic.claude-sonnet-4-6` on Bedrock. IDs starting with `anthropic.` (e.g. `anthropic.claude-opus-5-5`) use the newer Claude in Amazon Bedrock endpoint |
+| `POLLY_VOICE`, `POLLY_ENGINE` | Polly voice (default `Joanna`) and engine (default `generative`, falls back to `neural`) |
+| `POLLY=off` | Use the browser's built-in voice instead of Polly |
 
 ## How it works
 
-- `server.js` is a small Express server with two endpoints:
+- `server.js` is a small Express server:
   - `POST /api/study` sends the material to Claude with a Zod schema (structured outputs), so the summary, flashcards and quiz always come back as valid JSON.
   - `POST /api/chat` streams Claude's answer back as plain text.
+  - `POST /api/speak` turns text into speech with Amazon Polly and returns an MP3.
 - PDFs are sent to Claude directly as document blocks, so no PDF parsing library is needed.
 - The material is marked for **prompt caching**, so follow-up chat questions about the same notes are cheaper and faster.
-- **Refusal fallback** is turned on: if Claude declines a request, the API automatically retries it on a fallback model.
-- `public/` holds the frontend: plain HTML, CSS and JavaScript with no build step. It supports light and dark mode.
+- `public/` holds the frontend: plain HTML, CSS and JavaScript with no build step. It supports light and dark mode and keyboard controls.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Third-party packages and AI tools are listed in [CREDITS.md](CREDITS.md).
+MIT. See [LICENSE](LICENSE). Third-party packages and services are listed in [CREDITS.md](CREDITS.md).

@@ -3,19 +3,46 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
+import { AnthropicBedrock, AnthropicBedrockMantle } from "@anthropic-ai/bedrock-sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { PollyClient, SynthesizeSpeechCommand } from "@aws-sdk/client-polly";
 import { demoStudySet, demoChatReply } from "./demo.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
-const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
-const DEMO_MODE = !process.env.ANTHROPIC_API_KEY;
 
-// Server-side refusal fallback: if the main model declines, the API retries on a fallback model.
-const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" };
+// AI_PROVIDER: "bedrock" (default, uses your AWS credentials), "anthropic" (uses ANTHROPIC_API_KEY) or "demo".
+let PROVIDER = (process.env.AI_PROVIDER || "bedrock").toLowerCase();
+if (PROVIDER === "anthropic" && !process.env.ANTHROPIC_API_KEY) PROVIDER = "demo";
+const DEMO_MODE = PROVIDER === "demo";
+const AWS_REGION = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1";
 
-const client = DEMO_MODE ? null : new Anthropic();
+// On Bedrock, "anthropic.*" IDs (e.g. anthropic.claude-opus-5-5) use the newer Claude in Amazon Bedrock
+// endpoint, and inference-profile IDs (e.g. us.anthropic.claude-sonnet-4-6) use bedrock-runtime.
+const MODEL =
+  process.env.CLAUDE_MODEL || (PROVIDER === "bedrock" ? "us.anthropic.claude-sonnet-4-6" : "claude-opus-5-5");
+
+function makeClient() {
+  if (DEMO_MODE) return null;
+  if (PROVIDER !== "bedrock") return new Anthropic();
+  const opts = { awsRegion: AWS_REGION, ...(process.env.AWS_PROFILE && { awsProfile: process.env.AWS_PROFILE }) };
+  return MODEL.startsWith("anthropic.") ? new AnthropicBedrockMantle(opts) : new AnthropicBedrock(opts);
+}
+const client = makeClient();
+
+// Server-side refusal fallback (Anthropic API only; Bedrock doesn't offer it): if the main
+// model declines, the API retries on a fallback model.
+const FALLBACK =
+  PROVIDER === "anthropic" ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {};
+// Amazon Polly read-aloud. Set POLLY=off to disable; the browser then falls back to its built-in voice.
+const POLLY_ENABLED = (process.env.POLLY || "on").toLowerCase() !== "off";
+const POLLY_VOICE = process.env.POLLY_VOICE || "Joanna";
+const POLLY_ENGINE = process.env.POLLY_ENGINE || "generative";
+const polly = POLLY_ENABLED
+  ? new PollyClient({ region: process.env.POLLY_REGION || AWS_REGION, ...(process.env.AWS_PROFILE && { profile: process.env.AWS_PROFILE }) })
+  : null;
+
 const app = express();
 app.use(express.json({ limit: "35mb" }));
 app.use(express.static(path.join(here, "public")));
@@ -67,9 +94,18 @@ function sendError(res, err) {
   console.error(err);
   let status = 500;
   let message = "Something went wrong talking to Claude.";
-  if (err instanceof Anthropic.AuthenticationError) {
+  if (err?.name === "CredentialsProviderError" || /credential/i.test(err?.message || "") && !(err instanceof Anthropic.APIError)) {
     status = 401;
-    message = "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env.";
+    message = "No AWS credentials found. Run `aws configure` or `aws sso login`, then restart the server.";
+  } else if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+    status = err.status;
+    message =
+      PROVIDER === "bedrock"
+        ? `AWS rejected the request: ${err.message}. Check your AWS credentials and that Claude is enabled in Bedrock for ${AWS_REGION}.`
+        : "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env.";
+  } else if (err instanceof Anthropic.NotFoundError) {
+    status = 404;
+    message = `Model ${MODEL} wasn't found. Check CLAUDE_MODEL and that it's available in ${AWS_REGION}.`;
   } else if (err instanceof Anthropic.RateLimitError) {
     status = 429;
     message = "Rate limited by the API. Wait a moment and try again.";
@@ -88,7 +124,59 @@ function sendError(res, err) {
 }
 
 app.get("/api/status", (_req, res) => {
-  res.json({ demoMode: DEMO_MODE, model: MODEL });
+  res.json({ demoMode: DEMO_MODE, provider: PROVIDER, model: MODEL, polly: POLLY_ENABLED });
+});
+
+/** Strip Markdown and split into Polly-sized chunks (Polly bills up to 3000 characters per request). */
+function speechChunks(text, max = 2800) {
+  const plain = text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[`*_#>]/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 6000);
+  const sentences = plain.match(/[^.!?]+[.!?]*\s*/g) || [plain];
+  const chunks = [];
+  let cur = "";
+  for (const s of sentences) {
+    if ((cur + s).length > max && cur) { chunks.push(cur); cur = ""; }
+    cur += s.length > max ? s.slice(0, max) : s;
+  }
+  if (cur.trim()) chunks.push(cur);
+  return chunks;
+}
+
+async function synthesize(text, engine) {
+  const out = await polly.send(
+    new SynthesizeSpeechCommand({ Text: text, OutputFormat: "mp3", VoiceId: POLLY_VOICE, Engine: engine }),
+  );
+  return Buffer.from(await out.AudioStream.transformToByteArray());
+}
+
+app.post("/api/speak", async (req, res) => {
+  if (!POLLY_ENABLED) return res.status(503).json({ error: "Polly is turned off." });
+  const text = String(req.body?.text || "");
+  const chunks = speechChunks(text);
+  if (!chunks.length) return res.status(400).json({ error: "Nothing to read." });
+  try {
+    const parts = [];
+    for (const chunk of chunks) {
+      try {
+        parts.push(await synthesize(chunk, POLLY_ENGINE));
+      } catch (err) {
+        // Not every voice supports every engine: fall back to neural.
+        if (POLLY_ENGINE === "neural" || err?.name !== "EngineNotSupportedException") throw err;
+        parts.push(await synthesize(chunk, "neural"));
+      }
+    }
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(Buffer.concat(parts));
+  } catch (err) {
+    console.error("Polly error:", err?.name, err?.message);
+    res.status(502).json({ error: `Amazon Polly couldn't read that: ${err?.message || "unknown error"}` });
+  }
 });
 
 app.post("/api/study", async (req, res) => {
@@ -188,5 +276,6 @@ When it helps, end with a quick check-for-understanding question. Use simple Mar
 
 app.listen(PORT, () => {
   console.log(`Study Buddy running at http://localhost:${PORT}`);
-  if (DEMO_MODE) console.log("No ANTHROPIC_API_KEY found: running in demo mode with sample answers.");
+  if (DEMO_MODE) console.log("Running in demo mode with sample answers.");
+  else console.log(`Using ${PROVIDER === "bedrock" ? `Amazon Bedrock (${AWS_REGION})` : "the Anthropic API"} with model ${MODEL}.`);
 });
