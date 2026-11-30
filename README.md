@@ -8,6 +8,8 @@ An AI study partner. Paste your notes or upload a PDF, and Study Buddy turns the
 - **An "Ask" chat** that answers from your notes first, and still helps with questions beyond them (clearly marked), streamed live
 - **🔊 Read-aloud** for summaries, flashcards, quiz questions and chat answers, using Amazon Polly
 
+**Live demo:** https://dqt8byqqgdzcv.cloudfront.net
+
 It runs on **Claude through Amazon Bedrock** (or the Anthropic API) and **Amazon Polly** for speech.
 
 ## Run it
