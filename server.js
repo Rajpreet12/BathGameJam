@@ -44,7 +44,8 @@ const polly = POLLY_ENABLED
   : null;
 
 const app = express();
-app.set("trust proxy", 1); // behind the Elastic Beanstalk nginx proxy, req.ip is the visitor's IP
+// Visitors arrive via CloudFront, then the Elastic Beanstalk nginx proxy: trust both hops so req.ip is the visitor.
+app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS) || 2);
 app.use(express.json({ limit: "35mb" }));
 
 // Simple per-visitor rate limits so a public demo can't run up the AWS bill.
