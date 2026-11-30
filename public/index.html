@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Study Buddy</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">✦</span>
+        <span>Study Buddy</span>
+      </div>
+      <span id="mode" class="mode" hidden></span>
+    </header>
+
+    <main class="layout">
+      <section class="panel input-panel" aria-labelledby="input-heading">
+        <h1 id="input-heading">What are you studying?</h1>
+        <p class="hint">Paste your notes, or upload a PDF, .txt or .md file. Study Buddy turns it into a summary, flashcards and a quiz, and you can ask it questions.</p>
+
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" />
+          <span id="drop-label">Drop a file here or <u>browse</u></span>
+        </label>
+
+        <textarea id="notes" rows="12" placeholder="…or paste your notes here"></textarea>
+
+        <div class="row">
+          <label>Flashcards <input type="number" id="cards" min="3" max="30" value="10" /></label>
+          <label>Quiz questions <input type="number" id="questions" min="3" max="20" value="6" /></label>
+        </div>
+
+        <button id="go" class="primary">Make my study set</button>
+        <p id="input-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section class="panel output-panel" aria-live="polite">
+        <div id="empty" class="empty">
+          <div class="empty-art" aria-hidden="true">📚</div>
+          <p>Your study set will appear here.</p>
+        </div>
+
+        <div id="loading" class="loading" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <p>Reading your material and writing questions…</p>
+        </div>
+
+        <div id="result" hidden>
+          <h2 id="title"></h2>
+          <nav class="tabs" role="tablist">
+            <button role="tab" data-tab="summary" aria-selected="true">Summary</button>
+            <button role="tab" data-tab="cards" aria-selected="false">Flashcards</button>
+            <button role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
+            <button role="tab" data-tab="chat" aria-selected="false">Ask</button>
+          </nav>
+
+          <div class="tab" data-panel="summary">
+            <div id="summary" class="prose"></div>
+            <h3>Key points</h3>
+            <ul id="keypoints" class="keypoints"></ul>
+          </div>
+
+          <div class="tab" data-panel="cards" hidden>
+            <div class="card-stage">
+              <button id="card" class="flashcard" aria-label="Flashcard, click to flip">
+                <span class="face front" id="card-front"></span>
+                <span class="face back" id="card-back"></span>
+              </button>
+            </div>
+            <div class="card-controls">
+              <button id="prev" aria-label="Previous card">←</button>
+              <span id="card-count"></span>
+              <button id="next" aria-label="Next card">→</button>
+              <button id="shuffle" class="ghost">Shuffle</button>
+            </div>
+            <p class="hint center">Click the card or press Space to flip. Use the arrow keys to move.</p>
+          </div>
+
+          <div class="tab" data-panel="quiz" hidden>
+            <div id="quiz"></div>
+            <div class="quiz-footer">
+              <span id="score"></span>
+              <button id="retry" class="ghost" hidden>Try again</button>
+            </div>
+          </div>
+
+          <div class="tab chat" data-panel="chat" hidden>
+            <div id="messages" class="messages"></div>
+            <form id="chat-form" class="chat-form">
+              <input id="chat-input" autocomplete="off" placeholder="Ask anything about your material…" />
+              <button class="primary" id="send">Send</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">Answers come from Claude and can be wrong. Check anything important against your sources.</footer>
+    <script src="app.js"></script>
+  </body>
+</html>
