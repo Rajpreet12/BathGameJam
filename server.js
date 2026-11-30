@@ -44,7 +44,48 @@ const polly = POLLY_ENABLED
   : null;
 
 const app = express();
+app.set("trust proxy", 1); // behind the Elastic Beanstalk nginx proxy, req.ip is the visitor's IP
 app.use(express.json({ limit: "35mb" }));
+
+// Simple per-visitor rate limits so a public demo can't run up the AWS bill.
+// Override with e.g. LIMIT_STUDY=20 (requests per visitor per hour); set RATE_LIMIT=off to disable.
+const LIMITS = {
+  study: Number(process.env.LIMIT_STUDY) || 15,
+  chat: Number(process.env.LIMIT_CHAT) || 60,
+  speak: Number(process.env.LIMIT_SPEAK) || 200,
+};
+const DAILY_STUDY_CAP = Number(process.env.DAILY_STUDY_CAP) || 300; // across all visitors
+const hits = new Map();
+let daily = { day: new Date().toDateString(), study: 0 };
+
+function rateLimit(kind) {
+  return (req, res, next) => {
+    if ((process.env.RATE_LIMIT || "on") === "off") return next();
+    const now = Date.now();
+    const key = `${kind}:${req.ip}`;
+    const recent = (hits.get(key) || []).filter((t) => now - t < 3600_000);
+    if (recent.length >= LIMITS[kind]) {
+      return res.status(429).json({ error: "You've hit the demo's hourly limit. Please try again a bit later." });
+    }
+    if (kind === "study") {
+      const today = new Date().toDateString();
+      if (daily.day !== today) daily = { day: today, study: 0 };
+      if (daily.study >= DAILY_STUDY_CAP) {
+        return res.status(429).json({ error: "The demo has reached today's limit. Please try again tomorrow." });
+      }
+      daily.study++;
+    }
+    recent.push(now);
+    hits.set(key, recent);
+    next();
+  };
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of hits) if (!v.some((t) => now - t < 3600_000)) hits.delete(k);
+}, 600_000).unref();
+
+const MAX_TEXT_CHARS = 150_000;
 app.use(express.static(path.join(here, "public")));
 
 const StudySet = z.object({
@@ -154,7 +195,7 @@ async function synthesize(text, engine) {
   return Buffer.from(await out.AudioStream.transformToByteArray());
 }
 
-app.post("/api/speak", async (req, res) => {
+app.post("/api/speak", rateLimit("speak"), async (req, res) => {
   if (!POLLY_ENABLED) return res.status(503).json({ error: "Polly is turned off." });
   const text = String(req.body?.text || "");
   const chunks = speechChunks(text);
@@ -179,10 +220,13 @@ app.post("/api/speak", async (req, res) => {
   }
 });
 
-app.post("/api/study", async (req, res) => {
+app.post("/api/study", rateLimit("study"), async (req, res) => {
   const { material, cards = 10, questions = 6 } = req.body || {};
   const blocks = materialBlocks(material);
   if (!blocks) return res.status(400).json({ error: "Add some notes or upload a file first." });
+  if (material?.kind === "text" && material.text.length > MAX_TEXT_CHARS) {
+    return res.status(413).json({ error: `That's over ${MAX_TEXT_CHARS.toLocaleString()} characters. Try one chapter or topic at a time.` });
+  }
 
   if (DEMO_MODE) return res.json(demoStudySet());
 
@@ -225,10 +269,13 @@ Mix easy recall with questions that test understanding.`,
   }
 });
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", rateLimit("chat"), async (req, res) => {
   const { material, history = [] } = req.body || {};
   const blocks = materialBlocks(material);
   if (!blocks) return res.status(400).json({ error: "Add some notes or upload a file first." });
+  if (material?.kind === "text" && material.text.length > MAX_TEXT_CHARS) {
+    return res.status(413).json({ error: `That's over ${MAX_TEXT_CHARS.toLocaleString()} characters. Try one chapter or topic at a time.` });
+  }
 
   const turns = history
     .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
