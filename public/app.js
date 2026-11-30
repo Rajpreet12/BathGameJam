@@ -13,6 +13,7 @@ const state = {
 fetch("/api/status")
   .then((r) => r.json())
   .then(({ demoMode }) => {
+    state.demoMode = demoMode;
     if (demoMode) {
       $("mode").textContent = "Demo mode: add an API key for real answers";
       $("mode").hidden = false;
@@ -111,6 +112,7 @@ $("go").addEventListener("click", async () => {
 function showSet(set) {
   state.set = set;
   state.history = [];
+  $("demo-notice").hidden = !state.demoMode;
   $("title").textContent = set.title;
   $("summary").innerHTML = set.summary
     .split(/\n\s*\n/)

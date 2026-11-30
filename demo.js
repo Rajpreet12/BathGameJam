@@ -2,7 +2,7 @@
 
 export function demoStudySet() {
   return {
-    title: "Photosynthesis (demo)",
+    title: "Sample: Photosynthesis",
     summary:
       "This is demo mode, so Study Buddy is showing a sample study set instead of reading your notes. Add an Anthropic API key to .env to use your own material.\n\nPhotosynthesis is how plants, algae and some bacteria turn light energy into chemical energy. In the chloroplasts, light-dependent reactions split water and make ATP and NADPH, releasing oxygen. The Calvin cycle then uses that ATP and NADPH to fix carbon dioxide into glucose.",
     keyPoints: [
