@@ -307,8 +307,12 @@ app.post("/api/chat", rateLimit("chat"), async (req, res) => {
       max_tokens: 8000,
       ...FALLBACK,
       output_config: { effort: "low" },
-      system: `${SYSTEM}
-Answer the student's questions about the material. Keep answers short (under 200 words) unless they ask for more.
+      system: `You are Study Buddy, a patient tutor. The student has shared their study material, and you answer their questions.
+- Base your answer on the material whenever it covers the question.
+- If the question goes beyond the material (a related topic, a deeper "why", a real-world example, or a different subject), still answer it from your general knowledge. Start that part with "This isn't in your notes, but..." so the student knows it didn't come from their material.
+- If the material and general knowledge disagree, point that out.
+- Write in plain, friendly language a high-school or university student would understand.
+Keep answers short (under 200 words) unless they ask for more.
 When it helps, end with a quick check-for-understanding question. Use simple Markdown (bold, lists) sparingly.`,
       messages,
     });

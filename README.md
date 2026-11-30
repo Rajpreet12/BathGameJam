@@ -5,7 +5,7 @@ An AI study partner. Paste your notes or upload a PDF, and Study Buddy turns the
 - **A summary** and key points
 - **Flashcards** you can flip, shuffle and move through with the keyboard
 - **A multiple-choice quiz** with explanations and a score
-- **An "Ask" chat** that answers questions using only your material, streamed live
+- **An "Ask" chat** that answers from your notes first, and still helps with questions beyond them (clearly marked), streamed live
 - **🔊 Read-aloud** for summaries, flashcards, quiz questions and chat answers, using Amazon Polly
 
 It runs on **Claude through Amazon Bedrock** (or the Anthropic API) and **Amazon Polly** for speech.

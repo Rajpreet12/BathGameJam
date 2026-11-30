@@ -126,7 +126,7 @@ function showSet(set) {
   renderCard();
   renderQuiz();
   $("messages").innerHTML = "";
-  addMessage("assistant", "Ask me anything about this material. I can explain a tricky idea, give an example, or test you on it.");
+  addMessage("assistant", "Ask me anything. I'll answer from your notes first, and if your question goes beyond them I'll still help and tell you it isn't from your notes.");
   selectTab("summary");
   setView("result");
 }
@@ -405,7 +405,8 @@ function renderMarkdown(src) {
       continue;
     }
     if (list) { out.push(`<ul>${list.join("")}</ul>`); list = null; }
-    if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+    if (/^\s*(?:-{3,}|\*{3,})\s*$/.test(line)) out.push("<hr>");
+    else if (line.trim()) out.push(`<p>${inline(line.replace(/^\s*#{1,6}\s+/, ""))}</p>`);
   }
   if (list) out.push(`<ul>${list.join("")}</ul>`);
   return out.join("");
