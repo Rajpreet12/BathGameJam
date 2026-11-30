@@ -7,7 +7,7 @@ import { AnthropicBedrock, AnthropicBedrockMantle } from "@anthropic-ai/bedrock-
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { PollyClient, SynthesizeSpeechCommand } from "@aws-sdk/client-polly";
-import { demoStudySet, demoChatReply } from "./demo.js";
+import { demoStudySet, demoChatReply, demoInterviewSet, demoFeedback } from "./demo.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -103,6 +103,40 @@ const StudySet = z.object({
     }),
   ),
 });
+
+const InterviewSet = z.object({
+  title: z.string(),
+  candidateSnapshot: z.string(),
+  focusAreas: z.array(z.string()),
+  questions: z.array(
+    z.object({
+      category: z.enum(["Behavioral", "Situational", "Technical", "Project deep-dive", "Motivation"]),
+      question: z.string(),
+      whyAsked: z.string(),
+      tips: z.array(z.string()),
+      sampleAnswer: z.string(),
+    }),
+  ),
+});
+
+const AnswerFeedback = z.object({
+  score: z.number().int(),
+  verdict: z.string(),
+  strengths: z.array(z.string()),
+  improvements: z.array(z.string()),
+  improvedAnswer: z.string(),
+});
+
+const MAX_JOB_CHARS = 20_000;
+/** Optional job description / target role as an extra text block. */
+function jobBlocks(jobDescription) {
+  const jd = typeof jobDescription === "string" ? jobDescription.trim().slice(0, MAX_JOB_CHARS) : "";
+  return jd ? [{ type: "text", text: `<target_role_or_job_description>\n${jd}\n</target_role_or_job_description>` }] : [];
+}
+
+const COACH = `You are Study Buddy's interview coach. The candidate has shared their resume (and maybe a target role or job description).
+Be encouraging but honest, specific and practical. Ground everything in the candidate's real experience from the resume, and never invent achievements, employers, numbers or skills they don't have.
+Write in plain, friendly language.`;
 
 const SYSTEM = `You are Study Buddy, a patient tutor helping a student learn from their own study material.
 Stay faithful to the material: don't invent facts that aren't in it. If something is unclear or missing, say so.
@@ -270,8 +304,113 @@ Mix easy recall with questions that test understanding.`,
   }
 });
 
+app.post("/api/interview", rateLimit("study"), async (req, res) => {
+  const { material, jobDescription, count = 8 } = req.body || {};
+  const blocks = materialBlocks(material);
+  if (!blocks) return res.status(400).json({ error: "Upload or paste your resume first." });
+  if (material?.kind === "text" && material.text.length > MAX_TEXT_CHARS) {
+    return res.status(413).json({ error: "That resume is very long. Try pasting just the main sections." });
+  }
+  const n = Math.min(Math.max(Number(count) || 8, 3), 15);
+
+  if (DEMO_MODE) return res.json(demoInterviewSet());
+
+  try {
+    const response = await client.beta.messages.parse({
+      model: MODEL,
+      max_tokens: 16000,
+      ...FALLBACK,
+      output_config: { effort: "medium", format: betaZodOutputFormat(InterviewSet) },
+      system: COACH,
+      messages: [
+        {
+          role: "user",
+          content: [
+            ...blocks,
+            ...jobBlocks(jobDescription),
+            {
+              type: "text",
+              text: `Above is my resume${jobDescription?.trim() ? " and the role I'm applying for" : ""}. Prepare me for an interview:
+- title: e.g. "Interview prep: Junior Cloud Engineer" (use the target role if given, otherwise the role my resume fits best)
+- candidateSnapshot: 2-3 sentences on how an interviewer would see my profile, including my strongest selling points
+- focusAreas: 3-5 short topics the interviewer is likely to dig into
+- questions: about ${n} realistic interview questions, mostly scenario-based ("Tell me about a time...", "Imagine you're...", "Walk me through how you'd..."). Tie each one to a specific project, job, skill or gap on my resume and name it in the question. Mix categories: Behavioral, Situational, Technical, Project deep-dive and Motivation. If a job description is given, weight questions toward its requirements, including any gaps between it and my resume.
+  For each: whyAsked (what the interviewer is really testing), tips (2-4 short, practical pointers, e.g. a STAR outline using my actual experience), and sampleAnswer (a strong first-person answer of about 120-180 words built only from what's on my resume; where a detail would be needed that isn't there, use a bracketed placeholder like [number of users] instead of inventing it).`,
+            },
+          ],
+        },
+      ],
+    });
+    if (response.stop_reason === "refusal") {
+      return res.status(422).json({ error: "Claude couldn't make interview questions from this file." });
+    }
+    if (!response.parsed_output) {
+      return res.status(502).json({ error: "Claude's answer was cut off or malformed. Try again." });
+    }
+    res.json(response.parsed_output);
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post("/api/feedback", rateLimit("chat"), async (req, res) => {
+  const { material, jobDescription, question, answer } = req.body || {};
+  const blocks = materialBlocks(material);
+  if (!blocks) return res.status(400).json({ error: "Upload or paste your resume first." });
+  if (typeof question !== "string" || !question.trim()) return res.status(400).json({ error: "Pick a question first." });
+  if (typeof answer !== "string" || answer.trim().length < 15) {
+    return res.status(400).json({ error: "Write (or say) a bit more of an answer first, at least a sentence or two." });
+  }
+  if (answer.length > 8000) return res.status(413).json({ error: "That answer is very long. Try to keep it under 2 minutes of speaking." });
+
+  if (DEMO_MODE) return res.json(demoFeedback());
+
+  try {
+    const response = await client.beta.messages.parse({
+      model: MODEL,
+      max_tokens: 8000,
+      ...FALLBACK,
+      output_config: { effort: "low", format: betaZodOutputFormat(AnswerFeedback) },
+      system: COACH,
+      messages: [
+        {
+          role: "user",
+          content: [
+            ...blocks,
+            ...jobBlocks(jobDescription),
+            {
+              type: "text",
+              text: `Interview question: ${question.trim()}
+
+My answer:
+<answer>
+${answer.trim()}
+</answer>
+
+Give me feedback like a supportive but honest interviewer:
+- score: 1-10 for how strong this answer is in a real interview
+- verdict: one sentence overall
+- strengths: 1-3 specific things I did well
+- improvements: 2-4 specific, actionable fixes (structure such as STAR, missing results or numbers, relevance to the role, length, clarity)
+- improvedAnswer: a rewritten version of my answer (about 120-180 words) that keeps my real story and only uses facts from my answer or resume; use [placeholders] for details I should fill in.`,
+            },
+          ],
+        },
+      ],
+    });
+    if (response.stop_reason === "refusal") return res.status(422).json({ error: "Claude couldn't review that answer." });
+    if (!response.parsed_output) return res.status(502).json({ error: "The feedback was cut off. Try again." });
+    const fb = response.parsed_output;
+    fb.score = Math.min(10, Math.max(1, fb.score));
+    res.json(fb);
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 app.post("/api/chat", rateLimit("chat"), async (req, res) => {
-  const { material, history = [] } = req.body || {};
+  const { material, history = [], mode, jobDescription } = req.body || {};
+  const interview = mode === "interview";
   const blocks = materialBlocks(material);
   if (!blocks) return res.status(400).json({ error: "Add some notes or upload a file first." });
   if (material?.kind === "text" && material.text.length > MAX_TEXT_CHARS) {
@@ -289,7 +428,7 @@ app.post("/api/chat", rateLimit("chat"), async (req, res) => {
   res.setHeader("Cache-Control", "no-cache");
 
   if (DEMO_MODE) {
-    const reply = demoChatReply(turns[turns.length - 1].content);
+    const reply = demoChatReply(turns[turns.length - 1].content, interview);
     for (const word of reply.split(/(\s+)/)) {
       res.write(word);
       await new Promise((r) => setTimeout(r, 15));
@@ -299,8 +438,13 @@ app.post("/api/chat", rateLimit("chat"), async (req, res) => {
 
   // The material rides along in the first user turn so it can be cached across the conversation.
   const messages = turns.map((m, i) =>
-    i === 0 ? { role: "user", content: [...blocks, { type: "text", text: m.content }] } : { role: m.role, content: m.content },
+    i === 0
+      ? { role: "user", content: [...blocks, ...(interview ? jobBlocks(jobDescription) : []), { type: "text", text: m.content }] }
+      : { role: m.role, content: m.content },
   );
+  const coachPrompt = `${COACH}
+Help the candidate prepare: answer questions about interviewing, run mock questions when asked (one question at a time, then wait for their answer), and give feedback on answers they share.
+Keep replies short (under 200 words) unless they ask for more. Use simple Markdown (bold, lists) sparingly.`;
 
   try {
     const stream = client.beta.messages.stream({
@@ -308,7 +452,7 @@ app.post("/api/chat", rateLimit("chat"), async (req, res) => {
       max_tokens: 8000,
       ...FALLBACK,
       output_config: { effort: "low" },
-      system: `You are Study Buddy, a patient tutor. The student has shared their study material, and you answer their questions.
+      system: interview ? coachPrompt : `You are Study Buddy, a patient tutor. The student has shared their study material, and you answer their questions.
 - Base your answer on the material whenever it covers the question.
 - If the question goes beyond the material (a related topic, a deeper "why", a real-world example, or a different subject), still answer it from your general knowledge. Start that part with "This isn't in your notes, but..." so the student knows it didn't come from their material.
 - If the material and general knowledge disagree, point that out.

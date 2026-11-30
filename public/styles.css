@@ -147,4 +147,50 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .q-head .speak { flex-shrink: 0; padding: 4px 10px; }
 .msg .speak { margin-top: 6px; padding: 3px 10px; font-size: 13px; background: var(--panel); }
 
+/* ---------- Modes ---------- */
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-bottom: 18px; }
+.modes button { border: none; background: transparent; padding: 8px; font-weight: 600; color: var(--muted); }
+.modes button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+body[data-mode="study"] .only-interview, body[data-mode="interview"] .only-study { display: none !important; }
+body[data-mode="study"] .tabs [data-for="interview"], body[data-mode="interview"] .tabs [data-for="study"] { display: none; }
+.field { display: block; font-size: 14px; color: var(--muted); margin-top: 12px; }
+.field textarea { margin-top: 4px; }
+.optional { font-weight: 400; opacity: .8; }
+.privacy { margin: 10px 0 0; font-size: 13px; }
+
+/* ---------- Interview questions ---------- */
+.snapshot { background: var(--soft); border-radius: 12px; padding: 14px 16px; margin: 0 0 12px; }
+.chips, .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.chip { font-size: 13px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.filters button { font-size: 13px; padding: 5px 12px; border-radius: 99px; }
+.filters button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.badge { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 3px 9px; border-radius: 99px; background: var(--soft); color: var(--accent); }
+.iq { border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+.iq-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 8px; }
+.iq-q { font-weight: 600; font-size: 17px; margin: 0 0 10px; }
+.iq h4 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.iq p, .iq ul { margin: 0; }
+.iq ul { padding-left: 20px; }
+.iq details { margin-top: 12px; }
+.iq summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.iq .sample { margin-top: 8px; background: var(--bg); border-radius: 10px; padding: 12px; }
+.iq-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+/* ---------- Practice ---------- */
+.practice-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+#pq-count { color: var(--muted); min-width: 60px; text-align: center; }
+.practice-q { background: var(--soft); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+.practice-q p { margin: 8px 0 0; font-weight: 600; font-size: 18px; }
+.field-label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
+.practice-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+#pq-mic[aria-pressed="true"] { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.feedback { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.score { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.score-num { font-size: 30px; font-weight: 800; }
+.score-bar { flex: 1; height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.score-bar span { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.feedback h4 { margin: 14px 0 4px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.feedback ul { margin: 0; padding-left: 20px; }
+.feedback .sample { background: var(--bg); border-radius: 10px; padding: 12px; margin-top: 4px; }
+
 .foot { text-align: center; color: var(--muted); font-size: 13px; padding: 10px 20px 20px; }

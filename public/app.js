@@ -6,8 +6,15 @@ const state = {
   cardOrder: [],
   cardIndex: 0,
   answers: [],
-  history: [],
+  mode: "study", // "study" | "interview"
+  histories: { study: [], interview: [] },
+  iv: null, // interview set
+  ivMaterial: null,
+  ivJob: "",
+  pq: 0, // practice question index
+  inputs: {}, // saved inputs per mode
 };
+const hist = () => state.histories[state.mode];
 
 // ---------- Status ----------
 fetch("/api/status")
@@ -16,7 +23,7 @@ fetch("/api/status")
     state.demoMode = demoMode;
     state.polly = polly;
     if (demoMode) {
-      $("mode").textContent = "Demo mode: add an API key for real answers";
+      $("mode").textContent = "Demo mode: sample answers only";
       $("mode").hidden = false;
     }
   })
@@ -80,6 +87,7 @@ function currentMaterial() {
 // ---------- Generate ----------
 $("go").addEventListener("click", async () => {
   hideError();
+  if (state.mode === "interview") return makeInterview();
   const material = currentMaterial();
   if (!material) return showError("Paste some notes or upload a file first.");
   if (material.kind === "text" && material.text.length < 40) {
@@ -112,7 +120,7 @@ $("go").addEventListener("click", async () => {
 
 function showSet(set) {
   state.set = set;
-  state.history = [];
+  state.histories.study = [];
   $("demo-notice").hidden = !state.demoMode;
   $("title").textContent = set.title;
   $("summary").innerHTML = set.summary
@@ -125,8 +133,7 @@ function showSet(set) {
   state.cardIndex = 0;
   renderCard();
   renderQuiz();
-  $("messages").innerHTML = "";
-  addMessage("assistant", "Ask me anything. I'll answer from your notes first, and if your question goes beyond them I'll still help and tell you it isn't from your notes.");
+  renderChat();
   selectTab("summary");
   setView("result");
 }
@@ -244,7 +251,8 @@ $("chat-form").addEventListener("submit", async (e) => {
   if (!text) return;
   $("chat-input").value = "";
   addMessage("user", text);
-  state.history.push({ role: "user", content: text });
+  const history = hist();
+  history.push({ role: "user", content: text });
 
   const bubble = addMessage("assistant", "…");
   $("send").disabled = true;
@@ -253,7 +261,11 @@ $("chat-form").addEventListener("submit", async (e) => {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ material: state.studied, history: state.history }),
+      body: JSON.stringify(
+        state.mode === "interview"
+          ? { mode: "interview", material: state.ivMaterial, jobDescription: state.ivJob, history }
+          : { material: state.studied, history },
+      ),
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Request failed");
     const reader = res.body.getReader();
@@ -265,11 +277,11 @@ $("chat-form").addEventListener("submit", async (e) => {
       bubble.innerHTML = renderMarkdown(reply);
       $("messages").scrollTop = $("messages").scrollHeight;
     }
-    state.history.push({ role: "assistant", content: reply });
+    history.push({ role: "assistant", content: reply });
     addSpeakButton(bubble, reply);
   } catch (err) {
     bubble.innerHTML = renderMarkdown(`Sorry, that didn't work: ${err.message}`);
-    state.history.pop(); // drop the unanswered question so history stays user/assistant pairs
+    history.pop(); // drop the unanswered question so history stays user/assistant pairs
   } finally {
     $("send").disabled = false;
     $("chat-input").focus();

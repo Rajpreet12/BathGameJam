@@ -8,6 +8,12 @@ An AI study partner. Paste your notes or upload a PDF, and Study Buddy turns the
 - **An "Ask" chat** that answers from your notes first, and still helps with questions beyond them (clearly marked), streamed live
 - **🔊 Read-aloud** for summaries, flashcards, quiz questions and chat answers, using Amazon Polly
 
+**💼 Interview prep mode:** upload your resume (and optionally a job description) to get:
+
+- **Scenario-based interview questions** tied to your real projects, jobs and skill gaps, each with why it's asked, how to answer and a sample answer
+- **Practice** with typed or spoken answers (🎤 browser speech recognition) and a 1-10 score, specific fixes and a stronger rewrite
+- **An interview coach chat** for tricky questions or a mock interview
+
 **Live demo:** https://dqt8byqqgdzcv.cloudfront.net
 
 It runs on **Claude through Amazon Bedrock** (or the Anthropic API) and **Amazon Polly** for speech.
@@ -41,6 +47,8 @@ The app uses your normal AWS credentials (`aws configure`, `aws sso login`, envi
   - `POST /api/study` sends the material to Claude with a Zod schema (structured outputs), so the summary, flashcards and quiz always come back as valid JSON.
   - `POST /api/chat` streams Claude's answer back as plain text.
   - `POST /api/speak` turns text into speech with Amazon Polly and returns an MP3.
+  - `POST /api/interview` turns a resume (plus optional job description) into structured interview questions.
+  - `POST /api/feedback` scores a practice answer and suggests improvements.
 - PDFs are sent to Claude directly as document blocks, so no PDF parsing library is needed.
 - The material is marked for **prompt caching**, so follow-up chat questions about the same notes are cheaper and faster.
 - `public/` holds the frontend: plain HTML, CSS and JavaScript with no build step. It supports light and dark mode and keyboard controls.

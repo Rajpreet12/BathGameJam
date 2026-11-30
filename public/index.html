@@ -6,7 +6,7 @@
     <title>Study Buddy</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
-  <body>
+  <body data-mode="study">
     <header class="topbar">
       <div class="brand">
         <span class="logo" aria-hidden="true">✦</span>
@@ -17,8 +17,13 @@
 
     <main class="layout">
       <section class="panel input-panel" aria-labelledby="input-heading">
+        <div class="modes" role="group" aria-label="Choose what to do">
+          <button data-mode="study" aria-pressed="true">📚 Study</button>
+          <button data-mode="interview" aria-pressed="false">💼 Interview prep</button>
+        </div>
+
         <h1 id="input-heading">What are you studying?</h1>
-        <p class="hint">Paste your notes, or upload a PDF, .txt or .md file. Study Buddy turns it into a summary, flashcards and a quiz, and you can ask it questions.</p>
+        <p class="hint" id="input-hint">Paste your notes, or upload a PDF, .txt or .md file. Study Buddy turns it into a summary, flashcards and a quiz, and you can ask it questions.</p>
 
         <label class="drop" id="drop">
           <input type="file" id="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" />
@@ -27,36 +32,47 @@
 
         <textarea id="notes" rows="12" placeholder="…or paste your notes here"></textarea>
 
-        <div class="row">
+        <label class="only-interview field">
+          Target role or job description <span class="optional">(optional)</span>
+          <textarea id="jobdesc" rows="4" placeholder="e.g. Junior Cloud Engineer at Acme, or paste the job ad for questions matched to it"></textarea>
+        </label>
+
+        <div class="row only-study">
           <label>Flashcards <input type="number" id="cards" min="3" max="30" value="10" /></label>
           <label>Quiz questions <input type="number" id="questions" min="3" max="20" value="6" /></label>
         </div>
+        <div class="row only-interview">
+          <label>Interview questions <input type="number" id="iv-count" min="3" max="15" value="8" /></label>
+        </div>
 
         <button id="go" class="primary">Make my study set</button>
+        <p class="hint only-interview privacy">Your resume is sent to the AI only to write your questions. Study Buddy doesn't save it.</p>
         <p id="input-error" class="error" role="alert" hidden></p>
       </section>
 
       <section class="panel output-panel" aria-live="polite">
         <div id="empty" class="empty">
-          <div class="empty-art" aria-hidden="true">📚</div>
-          <p>Your study set will appear here.</p>
+          <div class="empty-art" aria-hidden="true" id="empty-art">📚</div>
+          <p id="empty-text">Your study set will appear here.</p>
         </div>
 
         <div id="loading" class="loading" hidden>
           <div class="spinner" aria-hidden="true"></div>
-          <p>Reading your material and writing questions…</p>
+          <p id="loading-text">Reading your material and writing questions…</p>
         </div>
 
         <div id="result" hidden>
           <p id="demo-notice" class="error" hidden>
-            <strong>Demo mode:</strong> this is a sample study set, not your material. To use your own notes, add your Anthropic API key to a <code>.env</code> file and restart the server (see the README).
+            <strong>Demo mode:</strong> this is a sample, not your material. To use your own file, connect Amazon Bedrock and restart the server (see the README).
           </p>
           <h2 id="title"></h2>
           <nav class="tabs" role="tablist">
-            <button role="tab" data-tab="summary" aria-selected="true">Summary</button>
-            <button role="tab" data-tab="cards" aria-selected="false">Flashcards</button>
-            <button role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
-            <button role="tab" data-tab="chat" aria-selected="false">Ask</button>
+            <button role="tab" data-tab="summary" data-for="study" aria-selected="true">Summary</button>
+            <button role="tab" data-tab="cards" data-for="study" aria-selected="false">Flashcards</button>
+            <button role="tab" data-tab="quiz" data-for="study" aria-selected="false">Quiz</button>
+            <button role="tab" data-tab="questions" data-for="interview" aria-selected="false">Questions</button>
+            <button role="tab" data-tab="practice" data-for="interview" aria-selected="false">Practice</button>
+            <button role="tab" data-tab="chat" data-for="both" aria-selected="false" id="chat-tab">Ask</button>
           </nav>
 
           <div class="tab" data-panel="summary">
@@ -91,6 +107,33 @@
             </div>
           </div>
 
+          <div class="tab" data-panel="questions" hidden>
+            <p id="iv-snapshot" class="snapshot"></p>
+            <div id="iv-focus" class="chips" aria-label="Likely focus areas"></div>
+            <div id="iv-filters" class="filters" role="group" aria-label="Filter by category"></div>
+            <div id="iv-list"></div>
+          </div>
+
+          <div class="tab" data-panel="practice" hidden>
+            <div class="practice-head">
+              <button id="pq-prev" aria-label="Previous question">←</button>
+              <span id="pq-count"></span>
+              <button id="pq-next" aria-label="Next question">→</button>
+              <button id="pq-speak" class="speak" aria-label="Read the question aloud">🔊 Hear it</button>
+            </div>
+            <div class="practice-q">
+              <span id="pq-cat" class="badge"></span>
+              <p id="pq-text"></p>
+            </div>
+            <label for="pq-answer" class="field-label">Your answer</label>
+            <textarea id="pq-answer" rows="7" placeholder="Type your answer as you'd say it in the interview. Try the STAR method: Situation, Task, Action, Result."></textarea>
+            <div class="practice-actions">
+              <button id="pq-mic" class="ghost" hidden aria-pressed="false">🎤 Speak my answer</button>
+              <button id="pq-submit" class="primary">Get feedback</button>
+            </div>
+            <div id="pq-feedback" class="feedback" hidden></div>
+          </div>
+
           <div class="tab chat" data-panel="chat" hidden>
             <div id="messages" class="messages"></div>
             <form id="chat-form" class="chat-form">
@@ -104,5 +147,6 @@
 
     <footer class="foot">Answers come from Claude and can be wrong. Check anything important against your sources.</footer>
     <script src="app.js"></script>
+    <script src="interview.js"></script>
   </body>
 </html>

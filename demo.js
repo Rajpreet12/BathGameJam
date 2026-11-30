@@ -43,10 +43,63 @@ export function demoStudySet() {
   };
 }
 
-export function demoChatReply(question) {
-  return `**Demo mode:** I can't read your notes yet because no API key is set. You asked: "${question.slice(0, 120)}"
+export function demoChatReply(question, interview = false) {
+  if (interview) {
+    return `**Demo mode:** I can't read your resume yet because no AI is connected. You asked: "${question.slice(0, 120)}"
 
-Add your Anthropic API key to a \`.env\` file (see the README) and restart the server, and I'll answer from your own material.
+Connect Amazon Bedrock (see the README) and I'll coach you using your real experience.
+
+Tip: for scenario questions, use **STAR**: Situation, Task, Action, Result.`;
+  }
+  return `**Demo mode:** I can't read your notes yet because no AI is connected. You asked: "${question.slice(0, 120)}"
+
+Connect Amazon Bedrock or add an Anthropic API key (see the README) and restart the server, and I'll answer from your own material.
 
 Quick check: can you name the two stages of photosynthesis?`;
+}
+
+export function demoInterviewSet() {
+  return {
+    title: "Sample: Interview prep for a Junior Cloud Engineer",
+    candidateSnapshot:
+      "This is demo mode, so these are sample questions, not ones based on your resume. Connect Amazon Bedrock (see the README) to get questions tailored to you. In this sample, the candidate is a recent graduate with AWS projects and a part-time IT support job.",
+    focusAreas: ["AWS fundamentals", "Troubleshooting under pressure", "Teamwork on projects", "Learning new tools quickly"],
+    questions: [
+      {
+        category: "Behavioral",
+        question: "Tell me about a time during your IT support job when a user was frustrated and the fix wasn't obvious. What did you do?",
+        whyAsked: "They're testing how you stay calm, communicate and work through an unclear problem.",
+        tips: ["Use STAR: Situation, Task, Action, Result", "Show how you kept the user informed", "End with what you learned or changed afterwards"],
+        sampleAnswer:
+          "In my IT support role, a lecturer couldn't connect to the projector system ten minutes before a class of [number] students. I stayed calm, set expectations, and moved them to a backup laptop so the class could start on time. Then I checked the logs and found a recent driver update had broken the display settings. I rolled it back, tested it, and wrote a short guide for the team so the next person could fix it in minutes. The result was that the class started on time and we had no repeat tickets for that issue.",
+      },
+      {
+        category: "Situational",
+        question: "Imagine the website from your AWS portfolio project suddenly goes down during a demo. Walk me through your first five minutes.",
+        whyAsked: "They want to see a calm, structured approach to incidents.",
+        tips: ["Start with impact and communication", "Check recent changes first", "Mention logs and metrics (for example, CloudWatch)"],
+        sampleAnswer:
+          "First I'd let the audience know I'm on it and switch to screenshots so the demo continues. Then I'd check what changed recently, since most outages follow a deployment. I'd look at the health checks and CloudWatch logs for errors, and if a recent change caused it, roll it back. Once it's stable, I'd note the root cause and add an alarm so I'd hear about it before users do.",
+      },
+      {
+        category: "Technical",
+        question: "Your resume mentions an S3 static site. How would you make it secure and serve it over HTTPS?",
+        whyAsked: "They're checking you understand the project beyond following a tutorial.",
+        tips: ["Mention blocking public bucket access", "Explain CloudFront with origin access control", "Mention an HTTPS certificate"],
+        sampleAnswer:
+          "I'd keep the S3 bucket private and block public access, then put CloudFront in front with origin access control so only CloudFront can read the files. For HTTPS, I'd attach a certificate and redirect HTTP to HTTPS. That way users get a secure, fast site and nobody can bypass CloudFront to reach the bucket directly.",
+      },
+    ],
+  };
+}
+
+export function demoFeedback() {
+  return {
+    score: 6,
+    verdict: "Demo mode: this is sample feedback, not a review of your answer. Connect Amazon Bedrock to get real feedback.",
+    strengths: ["You described a real situation", "You stayed focused on the question"],
+    improvements: ["Use the STAR structure so it's easy to follow", "Add a measurable result, like time saved or users helped", "Finish with what you learned"],
+    improvedAnswer:
+      "In my [role], [situation]. My task was to [task]. I [two or three specific actions]. As a result, [measurable result]. What I took from it was [lesson], which I now apply by [habit].",
+  };
 }
