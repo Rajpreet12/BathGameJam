@@ -16,7 +16,7 @@ An AI study partner. Paste your notes or upload a PDF, and Study Buddy turns the
 
 **Live demo:** https://dqt8byqqgdzcv.cloudfront.net
 
-It runs on **Claude through Amazon Bedrock** (or the Anthropic API) and **Amazon Polly** for speech.
+It runs on **Claude through Amazon Bedrock** (Haiku 4.5 for everyday features, Sonnet 4.6 for interview questions) (or the Anthropic API) and **Amazon Polly** for speech.
 
 ## Run it
 
@@ -37,7 +37,8 @@ The app uses your normal AWS credentials (`aws configure`, `aws sso login`, envi
 | Setting | What it does |
 |---|---|
 | `AI_PROVIDER` | `bedrock` (default), `anthropic` (needs `ANTHROPIC_API_KEY`), or `demo` (sample answers, no AI) |
-| `CLAUDE_MODEL` | Defaults to `us.anthropic.claude-sonnet-4-6` on Bedrock. IDs starting with `anthropic.` (e.g. `anthropic.claude-opus-5-5`) use the newer Claude in Amazon Bedrock endpoint |
+| `CLAUDE_MODEL` | Model for study sets, chat and answer feedback. Defaults to Claude Haiku 4.5 on Bedrock (`us.anthropic.claude-haiku-4-5-20251001-v1:0`), which is about 3x cheaper than Sonnet. IDs starting with `anthropic.` (e.g. `anthropic.claude-opus-5-5`) use the newer Claude in Amazon Bedrock endpoint |
+| `INTERVIEW_MODEL` | Model for writing interview question sets. Defaults to Claude Sonnet 4.6 (`us.anthropic.claude-sonnet-4-6`), which handles that long, detailed task more reliably |
 | `POLLY_VOICE`, `POLLY_ENGINE` | Polly voice (default `Joanna`) and engine (default `generative`, falls back to `neural`) |
 | `POLLY=off` | Use the browser's built-in voice instead of Polly |
 

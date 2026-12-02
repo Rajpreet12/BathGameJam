@@ -20,16 +20,35 @@ const AWS_REGION = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "
 
 // On Bedrock, "anthropic.*" IDs (e.g. anthropic.claude-opus-5-5) use the newer Claude in Amazon Bedrock
 // endpoint, and inference-profile IDs (e.g. us.anthropic.claude-sonnet-4-6) use bedrock-runtime.
+// On Bedrock the everyday work (study sets, chat, answer feedback) runs on Claude Haiku 4.5, which is about
+// 3x cheaper, and writing interview question sets runs on Claude Sonnet 4.6, which handles that long,
+// detailed task much more reliably. Override either with CLAUDE_MODEL / INTERVIEW_MODEL.
 const MODEL =
-  process.env.CLAUDE_MODEL || (PROVIDER === "bedrock" ? "us.anthropic.claude-sonnet-4-6" : "claude-opus-5-5");
+  process.env.CLAUDE_MODEL ||
+  (PROVIDER === "bedrock" ? "us.anthropic.claude-haiku-4-5-20251001-v1:0" : "claude-opus-5-5");
+const INTERVIEW_MODEL =
+  process.env.INTERVIEW_MODEL || (PROVIDER === "bedrock" ? "us.anthropic.claude-sonnet-4-6" : MODEL);
 
-function makeClient() {
+const clients = new Map();
+/** One client per endpoint: "anthropic.*" IDs use Claude in Amazon Bedrock, others use bedrock-runtime. */
+function clientFor(model) {
   if (DEMO_MODE) return null;
-  if (PROVIDER !== "bedrock") return new Anthropic();
-  const opts = { awsRegion: AWS_REGION, ...(process.env.AWS_PROFILE && { awsProfile: process.env.AWS_PROFILE }) };
-  return MODEL.startsWith("anthropic.") ? new AnthropicBedrockMantle(opts) : new AnthropicBedrock(opts);
+  if (PROVIDER !== "bedrock") return clients.get("api") || clients.set("api", new Anthropic()).get("api");
+  const kind = model.startsWith("anthropic.") ? "mantle" : "runtime";
+  if (!clients.has(kind)) {
+    const opts = { awsRegion: AWS_REGION, ...(process.env.AWS_PROFILE && { awsProfile: process.env.AWS_PROFILE }) };
+    clients.set(kind, kind === "mantle" ? new AnthropicBedrockMantle(opts) : new AnthropicBedrock(opts));
+  }
+  return clients.get(kind);
 }
-const client = makeClient();
+const client = clientFor(MODEL);
+
+// Claude Haiku 4.5 and Sonnet 4.5 don't accept the "effort" setting; newer models do.
+const supportsEffort = (model) => !/haiku-4-5|sonnet-4-5/.test(model);
+const outputConfig = (effort, format, model = MODEL) => ({
+  ...(supportsEffort(model) && { effort }),
+  ...(format && { format }),
+});
 
 // Server-side refusal fallback (Anthropic API only; Bedrock doesn't offer it): if the main
 // model declines, the API retries on a fallback model.
@@ -191,6 +210,9 @@ function sendError(res, err) {
   } else if (err instanceof Anthropic.APIError) {
     status = err.status || 502;
     message = `Claude API error: ${err.message}`;
+  } else if (/Failed to parse structured output/.test(err?.message || "")) {
+    status = 502;
+    message = "Claude's answer got cut off. Please try again, or use shorter material.";
   } else if (err?.userMessage) {
     status = 400;
     message = err.userMessage;
@@ -200,7 +222,7 @@ function sendError(res, err) {
 }
 
 app.get("/api/status", (_req, res) => {
-  res.json({ demoMode: DEMO_MODE, provider: PROVIDER, model: MODEL, polly: POLLY_ENABLED });
+  res.json({ demoMode: DEMO_MODE, provider: PROVIDER, model: MODEL, interviewModel: INTERVIEW_MODEL, polly: POLLY_ENABLED });
 });
 
 /** Strip Markdown and split into Polly-sized chunks (Polly bills up to 3000 characters per request). */
@@ -274,7 +296,7 @@ app.post("/api/study", rateLimit("study"), async (req, res) => {
       model: MODEL,
       max_tokens: 8000,
       ...FALLBACK,
-      output_config: { effort, format: betaZodOutputFormat(schema) },
+      output_config: outputConfig(effort, betaZodOutputFormat(schema)),
       system: SYSTEM,
       messages: [{ role: "user", content: [...blocks, { type: "text", text: instructions }] }],
     });
@@ -326,11 +348,11 @@ app.post("/api/interview", rateLimit("study"), async (req, res) => {
   if (DEMO_MODE) return res.json(demoInterviewSet());
 
   try {
-    const response = await client.beta.messages.parse({
-      model: MODEL,
+    const response = await clientFor(INTERVIEW_MODEL).beta.messages.parse({
+      model: INTERVIEW_MODEL,
       max_tokens: 16000,
       ...FALLBACK,
-      output_config: { effort: "medium", format: betaZodOutputFormat(InterviewSet) },
+      output_config: outputConfig("medium", betaZodOutputFormat(InterviewSet), INTERVIEW_MODEL),
       system: COACH,
       messages: [
         {
@@ -380,7 +402,7 @@ app.post("/api/feedback", rateLimit("chat"), async (req, res) => {
       model: MODEL,
       max_tokens: 8000,
       ...FALLBACK,
-      output_config: { effort: "low", format: betaZodOutputFormat(AnswerFeedback) },
+      output_config: outputConfig("low", betaZodOutputFormat(AnswerFeedback)),
       system: COACH,
       messages: [
         {
@@ -461,7 +483,7 @@ Keep replies short (under 200 words) unless they ask for more. Use simple Markdo
       model: MODEL,
       max_tokens: 8000,
       ...FALLBACK,
-      output_config: { effort: "low" },
+      output_config: outputConfig("low"),
       system: interview ? coachPrompt : `You are Study Buddy, a patient tutor. The student has shared their study material, and you answer their questions.
 - Base your answer on the material whenever it covers the question.
 - If the question goes beyond the material (a related topic, a deeper "why", a real-world example, or a different subject), still answer it from your general knowledge. Start that part with "This isn't in your notes, but..." so the student knows it didn't come from their material.
@@ -483,5 +505,5 @@ When it helps, end with a quick check-for-understanding question. Use simple Mar
 app.listen(PORT, () => {
   console.log(`Study Buddy running at http://localhost:${PORT}`);
   if (DEMO_MODE) console.log("Running in demo mode with sample answers.");
-  else console.log(`Using ${PROVIDER === "bedrock" ? `Amazon Bedrock (${AWS_REGION})` : "the Anthropic API"} with model ${MODEL}.`);
+  else console.log(`Using ${PROVIDER === "bedrock" ? `Amazon Bedrock (${AWS_REGION})` : "the Anthropic API"} with ${MODEL} (interview questions: ${INTERVIEW_MODEL}).`);
 });
